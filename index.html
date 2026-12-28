@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Neon Pong</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: radial-gradient(ellipse at top, #17233d 0%, #080d19 58%, #050811 100%);
+    color: #eef5ff; font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+    padding: 18px;
+  }
+  .wrap { width: min(900px, 100%); text-align: center; }
+  h1 { margin: 0 0 4px; letter-spacing: .18em; font-size: clamp(25px, 5vw, 40px); }
+  .sub { color: #91a6c9; margin-bottom: 15px; font-size: 13px; }
+  .scorebar { display:flex; justify-content:center; gap: clamp(35px, 12vw, 110px); margin: 8px 0 12px; }
+  .score { font-size: clamp(30px, 7vw, 48px); font-weight: 800; font-variant-numeric: tabular-nums; }
+  .score small { display:block; color:#8ea4c9; font-size:10px; letter-spacing:.15em; font-weight:600; }
+  .board {
+    position: relative; width: 100%; aspect-ratio: 16 / 9; overflow:hidden;
+    border: 1px solid #344766; border-radius: 14px;
+    background: linear-gradient(135deg, #0b1426, #08101e);
+    box-shadow: 0 18px 60px #0009, inset 0 0 35px #1d3a5b33;
+    touch-action: none;
+  }
+  canvas { width:100%; height:100%; display:block; }
+  .overlay {
+    position:absolute; inset:0; display:grid; place-items:center;
+    background:#07101dcc; backdrop-filter: blur(3px);
+  }
+  .panel { padding:20px; }
+  .panel strong { display:block; font-size:clamp(22px,4vw,34px); margin-bottom:7px; }
+  .panel span { color:#a8bad6; font-size:14px; }
+  button {
+    border:0; border-radius:999px; padding:12px 25px; margin-top:17px;
+    color:#06101d; background:#64f0d0; font-weight:800; font-size:14px;
+    cursor:pointer; box-shadow:0 5px 20px #64f0d044;
+  }
+  button:active { transform:translateY(1px); }
+  .help { color:#9aaccb; font-size:12px; margin-top:13px; line-height:1.6; }
+  .touch { display:none; gap:10px; margin-top:12px; }
+  .touch button { flex:1; margin:0; background:#1b2b46; color:#dceaff; border:1px solid #405777; }
+  @media (pointer: coarse) { .touch { display:flex; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>NEON PONG</h1>
+  <div class="sub">A tiny arcade classic · First to 7 wins</div>
+  <div class="scorebar">
+    <div class="score"><small>YOU</small><span id="you">0</span></div>
+    <div class="score"><small>CPU</small><span id="cpu">0</span></div>
+  </div>
+  <div class="board" id="board">
+    <canvas id="game" width="900" height="506"></canvas>
+    <div class="overlay" id="overlay">
+      <div class="panel">
+        <strong id="headline">Ready to play?</strong>
+        <span id="message">Move your paddle and beat the computer.</span><br>
+        <button id="start">START GAME</button>
+      </div>
+    </div>
+  </div>
+  <div class="touch">
+    <button id="up">▲ MOVE UP</button>
+    <button id="down">▼ MOVE DOWN</button>
+  </div>
+  <div class="help">Keyboard: W / S or ↑ / ↓ · You can also move by dragging on the game area.<br>Press Space to pause or resume.</div>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('game'), ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const headline = document.getElementById('headline'), message = document.getElementById('message');
+  const startBtn = document.getElementById('start');
+  const youEl = document.getElementById('you'), cpuEl = document.getElementById('cpu');
+  const W = canvas.width, H = canvas.height;
+  const paddle = { w: 13, h: 94, speed: 7 };
+  let player = { x: 32, y: H/2-47 }, cpu = { x: W-45, y: H/2-47 };
+  let ball, you = 0, ai = 0, running = false, paused = false, ended = false;
+  let keys = {}, last = 0, raf = 0, touchDir = 0;
+  function resetBall(direction = 1) {
+    ball = { x: W/2, y: H/2, r: 9, vx: direction*5.1, vy: (Math.random()-.5)*5.5 };
+  }
+  resetBall();
+  function updateScore() { youEl.textContent = you; cpuEl.textContent = ai; }
+  function show(title, text, button='PLAY AGAIN') {
+    headline.textContent = title; message.textContent = text;
+    startBtn.textContent = button; overlay.style.display = 'grid';
+  }
+  function begin() {
+    if (ended) { you = 0; ai = 0; updateScore(); ended = false; }
+    resetBall(Math.random() < .5 ? -1 : 1);
+    running = true; paused = false; overlay.style.display = 'none';
+    last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
+  }
+  function pause() {
+    if (!running || ended) return;
+    paused = !paused;
+    if (paused) { show('Paused', 'Take a breather.'); }
+    else { overlay.style.display = 'none'; last = performance.now(); raf = requestAnimationFrame(loop); }
+  }
+  startBtn.addEventListener('click', begin);
+  document.addEventListener('keydown', e => {
+    if (['ArrowUp','ArrowDown','Space'].includes(e.code)) e.preventDefault();
+    keys[e.key.toLowerCase()] = true;
+    if (e.code === 'Space') { if (!running || ended) begin(); else pause(); }
+  });
+  document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+  function setTouch(dir, on) { touchDir = on ? dir : 0; }
+  for (const [id,dir] of [['up',-1],['down',1]]) {
+    const el = document.getElementById(id);
+    el.addEventListener('pointerdown', e => { e.preventDefault(); setTouch(dir,true); });
+    ['pointerup','pointercancel','pointerleave'].forEach(ev => el.addEventListener(ev, () => setTouch(dir,false)));
+  }
+  function moveFromPointer(e) {
+    const rect = canvas.getBoundingClientRect();
+    const y = (e.clientY - rect.top) * H / rect.height;
+    player.y = Math.max(0, Math.min(H-paddle.h, y-paddle.h/2));
+  }
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); moveFromPointer(e); });
+  canvas.addEventListener('pointermove', e => { if (e.buttons) moveFromPointer(e); });
+
+  function draw() {
+    ctx.clearRect(0,0,W,H);
+    // subtle court
+    ctx.strokeStyle = '#29405d'; ctx.lineWidth = 2; ctx.setLineDash([9,14]);
+    ctx.beginPath(); ctx.moveTo(W/2,18); ctx.lineTo(W/2,H-18); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(W/2,H/2,65,0,Math.PI*2); ctx.stroke();
+    // paddles and ball
+    ctx.shadowBlur = 20; ctx.shadowColor = '#64f0d0'; ctx.fillStyle = '#64f0d0';
+    ctx.beginPath(); ctx.roundRect(player.x,player.y,paddle.w,paddle.h,6); ctx.fill();
+    ctx.shadowColor = '#ff7b9c'; ctx.fillStyle = '#ff7b9c';
+    ctx.beginPath(); ctx.roundRect(cpu.x,cpu.y,paddle.w,paddle.h,6); ctx.fill();
+    ctx.shadowColor = '#fff'; ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2); ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+  function loop(now) {
+    if (!running || paused || ended) return;
+    const dt = Math.min((now-last)/16.67, 2); last = now;
+    if (keys['w'] || keys['arrowup']) player.y -= paddle.speed*dt;
+    if (keys['s'] || keys['arrowdown']) player.y += paddle.speed*dt;
+    if (touchDir) player.y += touchDir*paddle.speed*dt;
+    player.y = Math.max(0,Math.min(H-paddle.h,player.y));
+    // CPU tracks the ball, with a little imperfection
+    const target = ball.y - paddle.h/2;
+    const diff = target - cpu.y;
+    cpu.y += Math.max(-4.4*dt, Math.min(4.4*dt, diff));
+    cpu.y = Math.max(0,Math.min(H-paddle.h,cpu.y));
+    ball.x += ball.vx*dt; ball.y += ball.vy*dt;
+    if (ball.y-ball.r < 0 || ball.y+ball.r > H) ball.vy *= -1;
+    function hit(p, isPlayer) {
+      if (ball.x+ball.r > p.x && ball.x-ball.r < p.x+paddle.w &&
+          ball.y+ball.r > p.y && ball.y-ball.r < p.y+paddle.h && ((isPlayer && ball.vx<0)||(!isPlayer && ball.vx>0))) {
+        const offset = (ball.y-(p.y+paddle.h/2))/(paddle.h/2);
+        ball.vx = (isPlayer ? 1 : -1) * Math.min(10, Math.abs(ball.vx)*1.045);
+        ball.vy = offset*6.8;
+        ball.x = isPlayer ? p.x+paddle.w+ball.r : p.x-ball.r;
+      }
+    }
+    hit(player,true); hit(cpu,false);
+    if (ball.x < -20) { ai++; updateScore(); point(1); }
+    if (ball.x > W+20) { you++; updateScore(); point(-1); }
+    draw();
+    if (!ended && running && !paused) raf = requestAnimationFrame(loop);
+  }
+  function point(direction) {
+    if (you >= 7 || ai >= 7) {
+      ended = true; running = false;
+      show(you >= 7 ? 'You win!' : 'Computer wins!', `Final score: ${you} – ${ai}`, 'PLAY AGAIN');
+      return;
+    }
+    resetBall(direction);
+  }
+  draw();
+})();
+</script>
+</body>
+</html>
